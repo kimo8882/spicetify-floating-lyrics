@@ -8,7 +8,7 @@ Keep synced lyrics on top of other windows while you work. This Spicetify extens
 
 Start with Spotify Desktop and [Spicetify](https://spicetify.app/docs/getting-started) installed and applied. Floating Lyrics Lite works independently of Spicetify Update.
 
-1. [Download the ZIP](https://github.com/kimo8882/spicetify-floating-lyrics/archive/refs/heads/main.zip) and extract it.
+1. [Download Floating-Lyrics-Lite.zip](https://github.com/kimo8882/spicetify-floating-lyrics/releases/latest/download/Floating-Lyrics-Lite.zip) and extract it.
 2. Paste `%APPDATA%\spicetify\Extensions` into the File Explorer address bar. Copy `floatingLyricsLite.js` from the extracted folder into that directory.
 3. Run these commands in a regular PowerShell window. The second command may restart Spotify.
 

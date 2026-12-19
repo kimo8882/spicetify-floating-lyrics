@@ -1,5 +1,3 @@
-// Floating Lyrics • Spicetify • no service, network listener, or extra application.
-// Alt+Shift+L in Spotify, the player-bar open-window icon, or the profile menu.
 (() => {
   "use strict";
   const key = 'floating-lyrics-lite.v1';
@@ -189,8 +187,6 @@
     let dead=false,uri='',controller=null,timer=0,rows=[],shown=-2,lastPlaying,hasTrack=false,info=null;
     const put=(id,s)=>{const el=$(id); if(el.textContent!==s)el.textContent=s};
 
-    // The desktop host supports native draggable regions. Pointer capture is
-    // used on hosts where those CSS regions still dispatch mouse events.
     const surface=d.querySelector('main');
     const place=$('place'),positions=$('positions');
     place.innerHTML=svg('<path d="M3 9V4h6m6 0h6v5m0 6v5h-6m-6 0H3v-5"/><rect x="11" y="10" width="6" height="6" rx="1" fill="currentColor" stroke="none"/>',17);
@@ -307,7 +303,6 @@
     vol.onpointerup=vol.onpointercancel=vol.onchange=vol.onblur=()=>{volumeEdit=false;changeVolume()};
     mute.onclick=()=>{
       changeVolume();
-      // Newer Spotify builds use hashed classes instead of Spicetify's old mute selector.
       const nativeButton=window.document?.querySelector?.('[data-testid="volume-bar-toggle-mute-button"]');
       if(nativeButton)nativeButton.click();
       else if(typeof P.setVolume==='function'){
@@ -366,7 +361,6 @@
       paintSeek(at,true);drawLine(at);
       try{
         P.seek(at);
-        // Confirm against Spotify, including when paused and no progress events fire.
         seekTimer=win.setTimeout(()=>{clearPending();update()},650);
       }catch{
         clearPending();update();feedback('Seeking unavailable',false);
@@ -464,7 +458,6 @@
       if(!rows.length)return;
       const idx=drawLine(ms);
       if(preview!==null||waiting!==null)return;
-      // Only wake on the next line. Player events handle seeks and track changes.
       if(playing && idx+1<rows.length)timer=win.setTimeout(update,Math.max(45,Math.ceil(rows[idx+1].at-ms)+12));
     }
     async function refresh(force=false){
@@ -502,8 +495,6 @@
       view(result||{message:'No synced lyrics for this song',source:'Spotify'});
     }
     const change=()=>refresh(false);
-    // Most progress events are between lines. Avoid repeated binary searches,
-    // layout changes and re-scheduling until we cross a line boundary or seek.
     let sampleAt=0;
     const progress=()=>{
       if(dead || win.closed)return;
@@ -550,8 +541,6 @@
     }
     if(window[key])return;
     window[key]=true;
-    // Pause background decoration when Spotify itself is minimized. This style
-    // lives only in the main document. Playback and the PiP document stay live.
     const mainDoc=window.document;
     if(mainDoc?.head && mainDoc?.addEventListener){
       const low=mainDoc.createElement('style');
