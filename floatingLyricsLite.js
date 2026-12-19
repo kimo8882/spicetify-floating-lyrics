@@ -156,6 +156,24 @@
   #status[data-error="true"]{background:#472c1b;color:#ffddae}
   @media(max-width:300px){header:has(#positions:not([hidden])) .track{display:none}#positions{flex:1;justify-content:space-between}#positions button{min-width:21px;width:auto;flex:1}}
   @media(max-width:297px){header .buttons{gap:1px}header button{min-width:23px;padding:0 2px}}
+  #timeline{display:flex;align-items:center;flex:none;gap:10px;height:22px;color:#b7c8c3;cursor:default;font-size:11px;font-variant-numeric:tabular-nums;-webkit-app-region:no-drag;touch-action:none}
+  #timeline span{min-width:28px;white-space:nowrap}
+  #total{text-align:right}
+  #seek{flex:1;min-width:28px;height:22px;cursor:pointer;margin:0;padding:0;appearance:none;background:transparent;touch-action:none;--pct:0%;outline-offset:1px;border-radius:5px}
+  #seek::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--green) var(--pct),#ffffff30 var(--pct))}
+  #seek::-webkit-slider-thumb{appearance:none;width:10px;height:10px;margin-top:-3px;border-radius:50%;background:#dfffee}
+  #seek:is(:hover,:focus-visible,:active)::-webkit-slider-thumb{background:white;box-shadow:0 0 0 4px #85efbb36}
+  #seek:disabled{cursor:default;opacity:.55}
+  #seek:disabled::-webkit-slider-thumb{visibility:hidden}
+  #timeline:has(#seek:active) #elapsed{color:var(--green)}
+  main{gap:4px}
+  @media(max-height:226px),(max-width:325px) and (max-height:249px){#past{display:none}}
+  @media(max-height:195px){#future{display:none}main{gap:2px}}
+  @media(max-height:161px){header{display:none}main{padding-block:5px}#read{gap:0}}
+  @media(max-height:115px){footer,.compact footer{display:none}#now{-webkit-line-clamp:2}}
+  @media(max-height:68px){#now{-webkit-line-clamp:1}}
+  @media(max-width:300px){#timeline{gap:6px}}
+  .compact:not(:hover):not(:focus-within) #timeline{visibility:hidden}
   .compact:not(:hover):not(:focus-within) footer{visibility:hidden}
   `;
   function attach(S,win,closed){
@@ -165,6 +183,7 @@
     d.body.innerHTML='<main><header><div class="track"><span class="wave" title="Drag to move"><i></i><i></i><i></i><i></i><i></i><i></i></span><div id="tag"><span id="title"></span><span id="artist"></span></div></div>'+
       '<div class="buttons" id="controls"><div class="buttons" id="tools"><button id="tiny" title="Smaller text">A−</button><button id="big" title="Larger text">A+</button></div><div id="positions" hidden role="group" aria-label="Choose a corner"><button id="tl" title="Top left"></button><button id="tr" title="Top right"></button><button id="bl" title="Bottom left"></button><button id="br" title="Bottom right"></button></div><button id="place" title="Move to a screen corner" aria-label="Move to a screen corner" aria-expanded="false" aria-controls="positions"></button><button id="mode"></button><button id="quit" aria-label="Close" title="Close">×</button></div></header><div id="status" role="status" hidden></div>'+
       '<section id="read"><div class="line" id="past" dir="auto"></div><div class="line" id="now" dir="auto" aria-live="polite"></div><div class="line" id="future" dir="auto"></div><div id="plain" dir="auto" hidden></div></section>'+
+      '<div id="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="1" value="0" step="1" aria-label="Seek in track" disabled><span id="total">–:––</span></div>'+
       '<footer><div class="buttons"><button id="prev" title="Previous track"></button><button id="toggle"></button><button id="next" title="Next track"></button></div><span id="source"></span><button id="provider"></button><div class="volume"><button id="mute"></button><input id="volume" aria-label="Spotify volume" type="range" min="0" max="100" step="1"><span id="percent"></span></div></footer></main>';
     const $=id=>d.getElementById(id);
     let dead=false,uri='',controller=null,timer=0,rows=[],shown=-2,lastPlaying,hasTrack=false,info=null;
@@ -235,7 +254,7 @@
     };
     surface.addEventListener('pointerdown',ev=>{
       if(!positions.hidden && !ev.target.closest('#place,#positions'))showPositions(false);
-      if(ev.button!==0||ev.isPrimary===false||ev.target.closest('button,input,#plain,.buttons,.volume,#positions'))return;
+      if(ev.button!==0||ev.isPrimary===false||ev.target.closest('button,input,#plain,.buttons,.volume,#timeline,#positions'))return;
       ev.preventDefault();
       win.clearTimeout(snapTimer);
       drag={id:ev.pointerId,x:ev.clientX,y:ev.clientY};
@@ -303,6 +322,98 @@
     d.body.addEventListener('pointerenter',readVolume);
     win.addEventListener('focus',readVolume);
     readVolume();
+    const seek=$('seek');
+    let trackLength=0, canSeek=false, scrub=null, waiting=null, seekTimer=0, lastPaint=-1;
+    const clock=ms=>{
+      const n=Math.max(0,Math.floor(ms/1000));
+      return (n>=3600?Math.floor(n/3600)+':'+String(Math.floor(n/60)%60).padStart(2,'0'):Math.floor(n/60))+':'+String(n%60).padStart(2,'0');
+    };
+    const playingAt=()=>uri?Math.max(0,Number(P.getProgress())||0):0;
+    function configureSeek(){
+      const data=P.data;
+      const length=Number(data?.item?.duration?.milliseconds||data?.duration||data?.item?.metadata?.duration||(uri&&P.getDuration()));
+      const duration=Number.isFinite(length)&&length>0?Math.round(length):0;
+      const allowed=!!(duration && /^spotify:(track|episode|local):/.test(uri) &&
+        typeof P.seek==='function' && !data?.restrictions?.disallowSeekingReasons?.length);
+      if(trackLength===duration && canSeek===allowed && lastPaint!==-1)return;
+      trackLength=duration;canSeek=allowed;
+      seek.max=String(duration||1);
+      seek.disabled=!allowed;
+      seek.title=allowed?'Seek · ← / → 5s · Shift 1s':'Seeking unavailable';
+      put('total',duration?clock(duration):'–:––');
+      lastPaint=-1;
+    }
+    function paintSeek(ms,force=false){
+      const position=Math.min(trackLength,Math.max(0,Math.round(ms)||0));
+      const slot=Math.floor(position/250);
+      if(!force && slot===lastPaint)return;
+      lastPaint=slot;
+      if(!scrub||scrub.uri!==uri)seek.value=String(position);
+      seek.style.setProperty('--pct',(trackLength?position*100/trackLength:0)+'%');
+      put('elapsed',clock(position));
+      seek.setAttribute('aria-valuetext',clock(position)+' / '+clock(trackLength));
+    }
+    function clearPending(){
+      win.clearTimeout(seekTimer);seekTimer=0;waiting=null;
+    }
+    function seekTo(ms){
+      if(dead||!uri||P.data?.item?.uri!==uri||!Number.isFinite(ms))return;
+      configureSeek();
+      if(!canSeek){lastPaint=-1;update();return}
+      const at=Math.max(0,Math.min(Math.round(ms),trackLength-1));
+      clearPending();waiting=at;
+      win.clearTimeout(timer);
+      paintSeek(at,true);drawLine(at);
+      try{
+        P.seek(at);
+        // Confirm against Spotify, including when paused and no progress events fire.
+        seekTimer=win.setTimeout(()=>{clearPending();update()},650);
+      }catch{
+        clearPending();update();feedback('Seeking unavailable',false);
+      }
+    }
+    function cancelScrub(){
+      if(!scrub)return;
+      scrub=null;lastPaint=-1;update();
+    }
+    seek.onpointerdown=ev=>{
+      if(ev.button!==0||!canSeek)return;
+      scrub={uri,at:null};
+      win.clearTimeout(timer);
+    };
+    seek.oninput=()=>{
+      if(!canSeek||dead)return;
+      if(!scrub)scrub={uri,at:null};
+      if(scrub.uri!==uri || P.data?.item?.uri!==uri)return;
+      scrub.at=Number(seek.value);
+      paintSeek(scrub.at,true);drawLine(scrub.at);
+    };
+    seek.onchange=seek.onpointerup=()=>{
+      if(!scrub)return;
+      const edit=scrub;scrub=null;
+      if(edit.at!==null && edit.uri===uri && P.data?.item?.uri===uri)seekTo(edit.at);
+      else {lastPaint=-1;update()}
+    };
+    seek.onpointercancel=seek.onblur=cancelScrub;
+    seek.onkeydown=ev=>{
+      if(!canSeek||scrub||ev.altKey||ev.ctrlKey||ev.metaKey)return;
+      const step=ev.shiftKey?1000:5000;
+      const pos=waiting??playingAt();
+      const targets={ArrowLeft:pos-step,ArrowRight:pos+step,ArrowDown:pos-step,ArrowUp:pos+step,Home:0,End:trackLength-1};
+      if(!Object.hasOwn(targets,ev.key))return;
+      ev.preventDefault();ev.stopPropagation();seekTo(targets[ev.key]);
+    };
+    function drawLine(ms){
+      if(!rows.length)return -1;
+      const idx=getIndex(rows,ms);
+      if(shown!==idx){
+        shown=idx;
+        put('past',rows[idx-1]?.text||'');
+        put('now',rows[idx]?.text||'♪');
+        put('future',rows[idx+1]?.text||'');
+      }
+      return idx;
+    }
     function sizes(){
       d.documentElement.style.setProperty('--fs',prefs.font+'px');
       $('tiny').disabled=prefs.font<=16;$('big').disabled=prefs.font>=40;
@@ -346,15 +457,13 @@
         $('toggle').title=playing?'Pause':'Play';$('toggle').setAttribute('aria-label',$('toggle').title);
       }
       win.clearTimeout(timer);
+      configureSeek();
+      const preview=scrub?.uri===uri?scrub.at:null;
+      const ms=preview??waiting??playingAt();
+      paintSeek(ms,true);
       if(!rows.length)return;
-      const ms=Math.max(0,Number(P.getProgress())||0);
-      const idx=getIndex(rows,ms);
-      if(shown!==idx){
-        shown=idx;
-        put('past',rows[idx-1]?.text||'');
-        put('now',rows[idx]?.text||'♪');
-        put('future',rows[idx+1]?.text||'');
-      }
+      const idx=drawLine(ms);
+      if(preview!==null||waiting!==null)return;
       // Only wake on the next line. Player events handle seeks and track changes.
       if(playing && idx+1<rows.length)timer=win.setTimeout(update,Math.max(45,Math.ceil(rows[idx+1].at-ms)+12));
     }
@@ -365,6 +474,10 @@
       controller?.abort();
       const task=controller=new AbortController();
       const current=()=>!dead&&!win.closed&&task===controller;
+      if((tr?.uri||'')!==uri){
+        clearPending();lastPaint=-1;
+        if(scrub) scrub.uri=null;
+      }
       uri=tr?.uri||'';
       hasTrack=uri.startsWith('spotify:track:');
       put('title',tr?.title||labels);put('artist',tr?.artist?'  ·  '+tr.artist:'');
@@ -398,16 +511,22 @@
       if(now>=sampleAt){
         sampleAt=now+1000;
         if((P.data?.item?.uri||'')!==uri){change();return}
-        readVolume();
+        readVolume();configureSeek();
       }
+      if(scrub?.uri===uri)return;
+      const ms=playingAt();
+      if(waiting!==null){
+        if(Math.abs(ms-waiting)>850)return;
+        clearPending();update();return;
+      }
+      paintSeek(ms);
       if(!rows.length)return;
-      const ms=P.getProgress();
       if(ms<(rows[shown]?.at??0)||ms>=(rows[shown+1]?.at??Infinity))update();
     };
     const events=[['songchange',change],['onplaypause',change],['onprogress',progress]];
     function cleanup(){
       if(dead)return;
-      dead=true;win.clearTimeout(volumeTimer);win.clearTimeout(snapTimer);win.clearTimeout(toastTimer);endDrag();
+      dead=true;scrub=null;clearPending();win.clearTimeout(volumeTimer);win.clearTimeout(snapTimer);win.clearTimeout(toastTimer);endDrag();
       controller?.abort();win.clearTimeout(timer);
       for(const [name,fn] of events)P.removeEventListener(name,fn);
       closed();
@@ -450,7 +569,7 @@
       if(win?.closed)cleanup?.();
       opening=true;
       try {
-        win=await window.documentPictureInPicture.requestWindow({width:440,height:228,disallowReturnToOpener:true});
+        win=await window.documentPictureInPicture.requestWindow({width:440,height:252,disallowReturnToOpener:true});
         const target=win;
         cleanup=attach(S,target,()=>{if(target===win){win=null;cleanup=null;if(button)button.active=false}});
         if(button)button.active=true;
